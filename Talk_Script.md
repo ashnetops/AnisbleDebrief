@@ -34,7 +34,7 @@ Third, the **target**, which is where the change actually lands.
 
 "Five words cover about 90% of Ansible.
 
-1. **Inventory** is the list of machines, in groups. My groups were leaf and spine switches. Yours would be PI servers by role: AF servers, Analysis servers, interface nodes.
+1. **Inventory** is the list of machines, in groups. My groups were leaf and spine switches. Yours would be PI servers by role: Historian, Buffer, Interface, AF and Web API servers.
 2. **Variables** are what's different about each machine. They live in `group_vars` and `host_vars` files.
 3. A **playbook** is an ordered list of tasks, like a runbook that executes itself.
 4. **Modules** are the verbs. Each task calls one module. I used `cv_configlet_v3`. You'd use things like `win_service`.
@@ -116,7 +116,7 @@ The prerequisites are at the bottom: a KDS root key in the forest, Server 2012 o
 2. **Prepare AD.** Create the KDS root key once per forest, plus an AD group containing the PI server computer accounts.
 3. **Create the gMSA** and say that group is allowed to retrieve its password.
 4. **Install it on the host** and run `Test-ADServiceAccount`. If it returns True, the server can fetch the password.
-5. **Grant access.** Log on as a service, folder permissions, SQL login for AF, PI mappings, AF identities. **This is the step that causes outages if something is missed.**
+5. **Grant access.** Log on as a service, folder permissions, SPNs, SQL login for AF, PI mappings, AF identities. **This is the step that causes outages if something is missed.**
 6. **Switch the logon** to `DOMAIN\gmsa_name$` with a blank password, and restart.
 7. **Validate.** Is the service running? Is data flowing? Any auth errors in the message log?
 8. **Decommission.** Disable the old account. Don't delete it until the soak period is over, because it's your rollback.
@@ -136,6 +136,8 @@ The prerequisites are at the bottom: a KDS root key in the forest, Server 2012 o
 **Message logs** are your first stop after cutover. Look for authentication or access-denied errors from the migrated service.
 
 Good news for automation: PI mappings can be scripted with the PowerShell Tools for the PI System, which means Ansible can do them."
+
+*[Caveat: check the PowerShell Tools cmdlet names and parameters against the version installed.]*
 
 ---
 
@@ -160,7 +162,7 @@ Good news for automation: PI mappings can be scripted with the PowerShell Tools 
 
 "Don't automate everything on day one. Here's how I'd split it.
 
-**Teal means automate freely.** **Discovery** is the perfect first playbook. It's read-only and zero-risk, and it builds the inventory and variable files everything else needs. Installing and testing the gMSA, granting access and validating are all repetitive and easy to get wrong, which is ideal for automation.
+**Teal means automate freely.** **Discovery** is the perfect first playbook. It's read-only and zero-risk, and it builds the inventory and variable files everything else needs. Installing and testing the gMSA, granting access and validating are all repetitive and easy to get wrong, which is ideal for automation. Granting access includes moving SPNs, which is easy to forget by hand.
 
 **Amber means automate, but with approval.** Creating the gMSA and switching the logon are the steps that change things. Automate them, but gate them behind a change request and run **one server at a time**.
 
@@ -176,7 +178,7 @@ Good news for automation: PI mappings can be scripted with the PowerShell Tools 
 
 On the left is the inventory. PI servers are grouped by role, just like my switch groups. The `vars` at the top say: connect over WinRM on port 5986 using Kerberos. That's the standard way to reach domain-joined Windows servers.
 
-On the right is one server's variables. The AF service, its old account, the new gMSA name, the PI identity it should map to, and a folder it needs access to.
+I've used your server names: PI-HIST-01, PI-BUF-01, PI-AF-01. On the right is one server's variables. The PI Analysis service, its old account, the new gMSA name, the PI identity it should map to, and a folder it needs access to.
 
 *[point to bottom box]* Same idea as my `leaf1.yml`. **The playbook never hard-codes a server or account name. Adding a server means adding a YAML file.** And your discovery playbook can help generate these files."
 
@@ -190,11 +192,13 @@ On the right is one server's variables. The AF service, its old account, the new
 
 The first task installs and tests the gMSA. Notice **`become_user: SYSTEM`**. That runs the command as the computer's own account, which is the identity allowed to fetch the password. It also avoids the Kerberos 'double hop' problem, which catches almost everyone running AD commands over WinRM.
 
-In the middle is where the grant-access tasks go: Log on as a service, folder permissions and PI mappings. They're the same style, one module per task.
+In the middle is where the grant-access tasks go: Log on as a service, folder permissions, SPNs and PI mappings. They're the same style, one module per task.
 
 The last task is the actual cutover. `win_service` with the gMSA name ending in a dollar sign, no password, restart.
 
 A real version would add pre-checks, a validation task, and a **rescue block** that switches back to the old account if validation fails. Notice it has the same shape as my CVP playbook: loop over variables, one module per task."
+
+*[Caveat: confirm that win_service accepts a gMSA username with no password in the ansible.windows version you use, and run --check first.]*
 
 ---
 
@@ -207,6 +211,8 @@ On the left is a Jinja2 template, but instead of switch config it produces **Pow
 It's exactly the same trick as slide 6: data plus template equals output.
 
 *[point to bottom cards]* Three uses. **Scripts** the PI team can review before they run, which is a good way to build trust in automation. **Change records**, so each server's CR lists exactly what changes. And **reports**, with before-and-after tables of services and accounts for sign-off."
+
+*[Caveat: the Add-PIMapping parameters shown are illustrative; check them against the installed PowerShell Tools.]*
 
 ---
 
@@ -229,8 +235,8 @@ Four habits:
 
 "These are the things that make a first attempt look broken when it isn't.
 
-- **KDS root key delay.** After creating it, AD needs about 10 hours to replicate before gMSAs work. Don't plan the key and the first gMSA in the same change window.
-- **Group membership refresh.** When you add a server to the allowed group, it needs a new Kerberos ticket before it can fetch the password, so reboot it or purge its tickets.
+- **Kerberos timing.** After creating the KDS root key, AD needs about 10 hours to replicate before gMSAs work, so don't plan the key and the first gMSA in the same change window. And when you add a server to the allowed group, it needs a new Kerberos ticket before it can fetch the password: reboot it or purge its tickets.
+- **SPNs must move.** This one is easy to miss. AF Server and PI Web API register SPNs on the old service account. Move them to the gMSA with `setspn`, removing them from the old account first, or Kerberos clients fall back to NTLM or can't connect at all.
 - **Kerberos double hop.** AD commands over WinRM fail without delegation. Run them as SYSTEM or from an AD management server.
 - **Vendor support.** Confirm with AVEVA's documentation that each PI component and version supports gMSA.
 - **Hidden dependencies.** The old account might also run a scheduled task, a SQL job or own a file share. That's why discovery comes first.
@@ -238,16 +244,46 @@ Four habits:
 
 ---
 
-## Slide 18: Suggested next steps (~1.5 min)
+## Slides 18–25: Hands-on lab (~60–75 min, debrief)
 
-"So, how to start without risking anything:
+Use these slides while you run the lab together. Full steps are in `ansible-gmsa-lab/README.md`. Let him type.
 
-1. **Build a lab**: one domain controller, one PI server, one Ansible control node.
-2. **Write the discovery playbook.** It's read-only, safe, and immediately useful. Even if you never automate the rest, you get an accurate inventory of every service and account.
-3. **Template the paperwork.** Use Jinja2 for change records and PI mapping scripts. That's exactly what I did with configlets.
-4. **Pilot one non-production service** end to end, and *test the rollback*, before anything goes near production.
+**Slide 18: The lab: a simulated PI estate.** "Nothing here touches a real server. Each of these files stands in for something real: a service's logon account, a user right, AD's record of who may use a gMSA, and the PI mapping table. Every task is named after the real module, so the playbooks read like the real thing. If we break it, `00_reset_lab.yml` starts fresh."
 
-Happy to sit with you and build the discovery playbook together. That's the best first step."
+**Slide 19: Eight exercises, about an hour.** "Three phases. First my world, where you watch. Then read-only work on your side. Then we change things, hit a realistic failure, and recover from it."
+
+**Slide 20: Exercises 1–2.** "Data plus template equals config. Add a VLAN to leaf1 and rerun: only leaf1 changes." *[Ask: "With 200 switches, what changes in the playbook?"]* Then show `ansible-inventory --graph` and point out that the PI servers are grouped by role, the same way.
+
+**Slide 21: Exercise 3, discovery.** "Read-only, zero risk. Look at the two highlighted rows. AFService on PI-AF-01 is on a domain account but nobody planned it. And `svc_af` runs two services: migrate one, disable the account, and the other breaks. We found that before changing anything." *[Discuss: own gMSA, share one, or stay as is?]*
+
+**Slide 22: Exercises 4–5.** "Generate the paperwork, then the dry run. It shows three changes and makes none. Now the real run." *[After the run]* "PI-HIST-01 worked. PI-BUF-01 failed because AD never allowed it to use its gMSA, which is a classic first failure. The rescue ran, and `serial: 1` stopped everything, so PI-AF-01 was never touched."
+
+**Slide 23: Exercise 6.** "You're the AD team now: add PI-BUF-01 to the allowed list. Rerun: six changes. Rerun again: zero. That's why recovery is just 'fix the cause and rerun'."
+
+**Slide 24: Exercises 7–8.** "Now we break it on purpose: someone forgets the PI mapping. Watch: the logon switches, validation notices the service would have no PI rights, and it switches back automatically." *[Check the logon file, then remove `when: false`]* "Exercise 8: rolling back one server is just a command, which is why we keep the old accounts disabled, not deleted."
+
+**Slide 25: Debrief questions.** Let him do the talking. Steer question 5 toward running the read-only `windows/discover.yml` on one test server. *[Caveat: the windows/ playbooks pass a syntax check but haven't been run against a live domain.]*
+
+---
+
+## Slide 26: His 12 phases: what the lab already covers (~2 min)
+
+"This is your own 12-phase workflow from your notes. Green is what we just did in the lab. Teal is partly done. Amber is what comes next.
+
+The lab wasn't meant to build your production tool. It was meant to make the pattern click. The amber parts you build yourself, in three mini-projects, and I'll review them. **Authentication** means SPN and Kerberos checks. **Backup** means saving each service's current account and startup type before touching it, so rollback restores from real data. **Restart order** means dependencies, done with handlers. **Reporting** means a success, failed and skipped summary at the end."
+
+---
+
+## Slide 27: Suggested next steps (~1.5 min)
+
+"So here's the plan, in your order:
+
+1. **A small Windows lab:** a lab domain, two or three servers with dummy services, and an Ansible control node.
+2. **Mini-project 1: discovery.** Read-only. Every service, startup type and logon account into one CSV. It also proves WinRM and Kerberos work.
+3. **Mini-project 2: service management.** Restart dummy services in the right order with handlers, packaged as a role.
+4. **Mini-project 3: the full migration.** A mapping CSV goes in. Backup, SPN check, migrate, validate and rollback happen. A report comes out.
+
+Each one builds on the last. By the end you'll have built the whole thing from scratch, which is what you asked for. The README has the details for each."
 
 *[Open for questions.]*
 
