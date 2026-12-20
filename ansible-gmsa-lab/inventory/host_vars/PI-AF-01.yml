@@ -1,0 +1,5 @@
+gmsa_migrations:
+  - service: PIAnalysisManager   # display name: PI Analysis Service
+    old_account: 'LAB\svc_af'
+    gmsa: gmsa_af01
+    pi_identity: PIAnalysis_Service

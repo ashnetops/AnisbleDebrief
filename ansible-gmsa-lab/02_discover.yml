@@ -1,0 +1,42 @@
+# Step 1 of the migration: DISCOVER. Read-only, zero risk.
+# Real-world equivalent: ansible.windows.win_service_info on every PI server.
+- name: Discover services and their logon accounts
+  hosts: pi_servers
+  gather_facts: false
+  tasks:
+    - name: List services on this server
+      ansible.builtin.find:
+        paths: "{{ sim_root }}/servers/{{ inventory_hostname }}/services"
+        patterns: "*.logon"
+      register: svc_files
+
+    - name: Record each service and the account it runs as
+      ansible.builtin.set_fact:
+        services: "{{ services | default([]) + [{'name': item.path | basename | splitext | first,
+                                                 'account': lookup('file', item.path)}] }}"
+      loop: "{{ svc_files.files }}"
+      loop_control: { label: "{{ item.path | basename }}" }
+
+    - name: Show what we found
+      ansible.builtin.debug:
+        msg: "{{ item.name }} runs as {{ item.account }}"
+      loop: "{{ services | sort(attribute='name') }}"
+      loop_control: { label: "{{ item.name }}" }
+
+- name: Write the discovery report
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Make the output folder
+      ansible.builtin.file:
+        path: "{{ out_root }}"
+        state: directory
+
+    - name: Render the report from every server's results
+      ansible.builtin.template:
+        src: templates/discovery_report.md.j2
+        dest: "{{ out_root }}/discovery_report.md"
+
+    - name: Where to look
+      ansible.builtin.debug:
+        msg: "Open {{ out_root }}/discovery_report.md"

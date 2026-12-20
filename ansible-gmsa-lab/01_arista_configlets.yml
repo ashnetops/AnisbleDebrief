@@ -1,0 +1,16 @@
+# Warm-up, the Arista world: data + template = configlet.
+# In production the next step would be arista.cvp.cv_configlet_v3 -> cv_device_v3.
+- name: Render Arista configlets
+  hosts: arista_leafs
+  gather_facts: false
+  tasks:
+    - name: Make the output folder
+      ansible.builtin.file:
+        path: "{{ out_root }}/configlets"
+        state: directory
+      run_once: true
+
+    - name: Render leaf.j2 with this switch's host_vars
+      ansible.builtin.template:
+        src: templates/leaf.j2
+        dest: "{{ out_root }}/configlets/{{ inventory_hostname }}.cfg"

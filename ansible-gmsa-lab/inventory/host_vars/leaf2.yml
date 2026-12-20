@@ -1,0 +1,5 @@
+hostname: leaf2
+mgmt_ip: 10.0.0.12/24
+vlans:
+  - { id: 10, name: APP }
+  - { id: 30, name: BACKUP }

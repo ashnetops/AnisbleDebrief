@@ -1,0 +1,20 @@
+# OPTIONAL real-Windows lab. Copy to inventory.yml and change the names.
+# Needs: domain-joined test servers with WinRM over HTTPS, a Kerberos ticket on
+# the control node (kinit you@LAB.LOCAL), and:
+#   pip install pywinrm[kerberos]
+#   ansible-galaxy collection install ansible.windows microsoft.ad
+all:
+  vars:
+    ansible_connection: winrm
+    ansible_winrm_transport: kerberos
+    ansible_port: 5986
+    ansible_winrm_server_cert_validation: validate
+    domain_prefix: 'LAB\'
+  children:
+    pi_servers:
+      hosts:
+        pi-af-test.lab.local:
+          gmsa_migrations:
+            - service: PIAnalysisManager   # use a TEST server only
+              old_account: 'LAB\svc_af_test'
+              gmsa: gmsa_af_test

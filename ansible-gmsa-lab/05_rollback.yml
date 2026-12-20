@@ -1,0 +1,13 @@
+# Planned rollback: point every service back to its old (disabled, not deleted) account.
+# Grants for the gMSA are left in place; they are harmless and make a retry quicker.
+- name: Roll back PI services to their old accounts
+  hosts: pi_servers
+  serial: 1
+  gather_facts: false
+  tasks:
+    - name: "Point the service back to the old account (real: win_service, password from Ansible Vault)"
+      ansible.builtin.copy:
+        content: "{{ item.old_account }}"
+        dest: "{{ sim_root }}/servers/{{ inventory_hostname }}/services/{{ item.service }}.logon"
+      loop: "{{ gmsa_migrations }}"
+      loop_control: { label: "{{ item.service }} -> {{ item.old_account }}" }

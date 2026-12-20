@@ -1,0 +1,23 @@
+# Change record: gMSA migration on {{ inventory_hostname }}
+
+**Groups:** {{ group_names | join(', ') }}
+**Method:** Ansible playbook `04_migrate.yml`, one server at a time (`serial: 1`)
+
+## Changes
+{% for m in gmsa_migrations %}
+### {{ loop.index }}. {{ m.service }}
+- Logon account: `{{ m.old_account }}` -> `{{ domain_prefix }}{{ m.gmsa }}$`
+- Grant `SeServiceLogonRight` to `{{ domain_prefix }}{{ m.gmsa }}$`
+- PI mapping on `{{ pi_da }}`: `{{ domain_prefix }}{{ m.gmsa }}$` -> PI identity `{{ m.pi_identity }}`
+- Restart service `{{ m.service }}`
+{% endfor %}
+
+## Validation
+- Test-ADServiceAccount returns True before any change
+- Each service running under its gMSA after restart
+- No authentication errors in the PI message log (PI SMT > Operation > Message Logs)
+
+## Rollback
+- Automatic: the playbook points the service back to the old account if validation fails
+- Manual: run `05_rollback.yml --limit {{ inventory_hostname }}`
+- Old accounts stay **disabled, not deleted** until the soak period ends

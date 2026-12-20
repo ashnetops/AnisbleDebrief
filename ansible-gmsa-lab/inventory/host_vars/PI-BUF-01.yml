@@ -1,0 +1,5 @@
+gmsa_migrations:
+  - service: pibufss             # display name: PI Buffer Subsystem
+    old_account: 'LAB\svc_buffer'
+    gmsa: gmsa_buf01
+    pi_identity: PIBuffer_Service

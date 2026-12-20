@@ -1,0 +1,16 @@
+# OPTIONAL, real Windows. Same shape as ../04_migrate.yml with real modules.
+# Not tested against a live domain as part of this lab. Run with --check first,
+# on a TEST server only. Assumes the gMSA already exists and this computer is
+# in the group allowed to retrieve its password.
+- name: Migrate a service to a gMSA (real)
+  hosts: pi_servers
+  serial: 1
+  gather_facts: false
+  vars:
+    # old_passwords comes from Ansible Vault, e.g. group_vars/all/vault.yml
+    old_passwords: {}
+  tasks:
+    - name: Migrate each service
+      loop: "{{ gmsa_migrations }}"
+      loop_control: { loop_var: m, label: "{{ m.service }}" }
+      ansible.builtin.include_tasks: migrate_one_real.yml

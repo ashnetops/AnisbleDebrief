@@ -1,0 +1,16 @@
+# Steps 4-7 of the migration: install/test gMSA, grant access, switch, validate.
+# serial: 1 -> one server at a time; a failure stops the run before the next.
+- name: Migrate PI services to gMSA (simulated)
+  hosts: pi_servers
+  serial: 1
+  gather_facts: false
+  vars:
+    host_dir: "{{ sim_root }}/servers/{{ inventory_hostname }}"
+    ad: "{{ lookup('file', sim_root ~ '/ad/gmsa.yml') | from_yaml }}"
+  tasks:
+    - name: Migrate each service listed in host_vars
+      ansible.builtin.include_tasks: tasks/migrate_one.yml
+      loop: "{{ gmsa_migrations }}"
+      loop_control:
+        loop_var: m
+        label: "{{ m.service }}"

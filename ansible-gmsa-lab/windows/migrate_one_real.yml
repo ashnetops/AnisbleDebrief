@@ -1,0 +1,53 @@
+- name: "{{ m.service }} | migrate, or roll back on failure"
+  vars:
+    gmsa_full: "{{ domain_prefix }}{{ m.gmsa }}$"
+  block:
+    - name: "{{ m.service }} | install and test the gMSA"
+      ansible.windows.win_powershell:
+        script: |
+          Install-ADServiceAccount -Identity '{{ m.gmsa }}'
+          if (-not (Test-ADServiceAccount -Identity '{{ m.gmsa }}')) { throw 'Test-ADServiceAccount returned False' }
+      become: true
+      become_method: runas
+      become_user: SYSTEM          # computer account: allowed to fetch the password, no double hop
+
+    - name: "{{ m.service }} | grant Log on as a service"
+      ansible.windows.win_user_right:
+        name: SeServiceLogonRight
+        users: ["{{ gmsa_full }}"]
+        action: add
+
+    # Folder ACLs (ansible.windows.win_acl), SQL logins and PI mappings go here.
+    # PI mapping: run the script from ../output/<host>/pi_mapping.ps1 with
+    # ansible.windows.win_powershell, delegated to the PI Data Archive server.
+
+    - name: "{{ m.service }} | switch logon to the gMSA (no password for a gMSA)"
+      ansible.windows.win_service:
+        name: "{{ m.service }}"
+        username: "{{ gmsa_full }}"
+        state: restarted
+
+    - name: "{{ m.service }} | validate"
+      ansible.windows.win_service_info:
+        name: "{{ m.service }}"
+      register: after
+
+    - name: "{{ m.service }} | assert running under the gMSA"
+      ansible.builtin.assert:
+        that:
+          - after.services[0].state == 'started'
+          - after.services[0].username | lower == gmsa_full | lower
+      when: not ansible_check_mode
+
+  rescue:
+    - name: "{{ m.service }} | ROLLBACK to {{ m.old_account }}"
+      ansible.windows.win_service:
+        name: "{{ m.service }}"
+        username: "{{ m.old_account }}"
+        password: "{{ old_passwords[m.service] }}"
+        state: restarted
+      no_log: true
+
+    - name: "{{ m.service }} | stop the run"
+      ansible.builtin.fail:
+        msg: "Migration of {{ m.service }} failed and was rolled back"

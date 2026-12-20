@@ -1,0 +1,6 @@
+# What to migrate on this server. The playbooks never hard-code these.
+gmsa_migrations:
+  - service: piarchss            # display name: PI Archive Subsystem
+    old_account: 'LAB\svc_pi'
+    gmsa: gmsa_hist01
+    pi_identity: PIHistorian_Service

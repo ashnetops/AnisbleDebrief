@@ -1,0 +1,23 @@
+# The inventory: WHICH machines, in groups.
+# Everything runs locally (ansible_connection: local). The "servers" are
+# simulated with plain files under ./sim, so no AD or PI is needed.
+all:
+  vars:
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  children:
+    arista_leafs:          # your world (warm-up)
+      hosts:
+        leaf1:
+        leaf2:
+    pi_servers:            # his world, grouped by role
+      children:
+        pi_historian:      # PI Data Archive
+          hosts:
+            PI-HIST-01:
+        pi_buffer:
+          hosts:
+            PI-BUF-01:
+        pi_af:
+          hosts:
+            PI-AF-01:

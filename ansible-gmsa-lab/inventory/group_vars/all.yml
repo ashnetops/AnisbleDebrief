@@ -1,0 +1,5 @@
+# Variables shared by every host.
+domain_prefix: 'LAB\'         # becomes LAB\gmsa_name$
+pi_da: PI-HIST-01             # PI Data Archive (Historian) that holds the PI mappings
+sim_root: "{{ playbook_dir }}/sim"
+out_root: "{{ playbook_dir }}/output"

@@ -1,0 +1,59 @@
+# Migrates ONE service (m) on the current server.
+- name: "{{ m.service }} | work out names"
+  ansible.builtin.set_fact:
+    gmsa_full: "{{ domain_prefix }}{{ m.gmsa }}$"
+    logon_file: "{{ host_dir }}/services/{{ m.service }}.logon"
+
+- name: "{{ m.service }} | pre-check: service exists and runs as the old account (or is already migrated)"
+  ansible.builtin.assert:
+    that: lookup('file', logon_file) in [m.old_account, gmsa_full]
+    fail_msg: "{{ m.service }} runs as {{ lookup('file', logon_file) }}, expected {{ m.old_account }}"
+    quiet: true
+
+- name: "{{ m.service }} | migrate, or roll back on any failure"
+  block:
+    - name: "{{ m.service }} | Install-ADServiceAccount + Test-ADServiceAccount (real: win_powershell, become SYSTEM)"
+      ansible.builtin.assert:
+        that:
+          - m.gmsa in ad
+          - inventory_hostname in ad[m.gmsa].allowed_hosts
+        fail_msg: >-
+          Test-ADServiceAccount {{ m.gmsa }} returned False on {{ inventory_hostname }}:
+          the computer is not allowed to retrieve the password. Ask the AD team to add it.
+        quiet: true
+
+    - name: "{{ m.service }} | grant Log on as a service (real: win_user_right)"
+      ansible.builtin.lineinfile:
+        path: "{{ host_dir }}/user_rights.txt"
+        line: "SeServiceLogonRight {{ gmsa_full }}"
+        create: true
+
+    - name: "{{ m.service }} | add PI mapping on {{ pi_da }} (real: Add-PIMapping)"
+      ansible.builtin.lineinfile:
+        path: "{{ sim_root }}/pi_da/mappings.txt"
+        line: "{{ gmsa_full }} -> {{ m.pi_identity }}"
+
+    - name: "{{ m.service }} | switch service logon to the gMSA (real: win_service)"
+      ansible.builtin.copy:
+        content: "{{ gmsa_full }}"
+        dest: "{{ logon_file }}"
+
+    - name: "{{ m.service }} | validate (real: win_service_info + message log)"
+      ansible.builtin.assert:
+        that:
+          - lookup('file', logon_file) == gmsa_full
+          - ('SeServiceLogonRight ' ~ gmsa_full) in lookup('file', host_dir ~ '/user_rights.txt').splitlines()
+          - (gmsa_full ~ ' -> ' ~ m.pi_identity) in lookup('file', sim_root ~ '/pi_da/mappings.txt').splitlines()
+        fail_msg: "{{ m.service }} would start with no rights: a logon right or PI mapping is missing"
+        quiet: true
+      when: not ansible_check_mode
+
+  rescue:
+    - name: "{{ m.service }} | ROLLBACK: point the service back to {{ m.old_account }}"
+      ansible.builtin.copy:
+        content: "{{ m.old_account }}"
+        dest: "{{ logon_file }}"
+
+    - name: "{{ m.service }} | stop here so no further servers are touched"
+      ansible.builtin.fail:
+        msg: "Migration of {{ m.service }} on {{ inventory_hostname }} failed and was rolled back. Reason: {{ ansible_failed_result.msg | default('see above') }}"

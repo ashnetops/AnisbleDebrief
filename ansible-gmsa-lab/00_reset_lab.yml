@@ -1,0 +1,51 @@
+# Builds (or rebuilds) the simulated environment from scratch.
+# Think of ./sim as "the real world": servers, Active Directory, PI Data Archive.
+- name: Reset the simulated lab
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # Each Windows service on each "server" and the account it logs on as.
+    seed_services:
+      - { host: PI-HIST-01, svc: piarchss,          acct: 'LAB\svc_pi' }
+      - { host: PI-HIST-01, svc: pinetmgr,          acct: 'LocalSystem' }
+      - { host: PI-BUF-01,  svc: pibufss,           acct: 'LAB\svc_buffer' }
+      - { host: PI-BUF-01,  svc: W32Time,           acct: 'NT AUTHORITY\LocalService' }
+      - { host: PI-AF-01,   svc: PIAnalysisManager, acct: 'LAB\svc_af' }
+      - { host: PI-AF-01,   svc: AFService,         acct: 'LAB\svc_af' }
+    # Active Directory: the gMSAs the AD team created, and which computers
+    # may retrieve each password (PrincipalsAllowedToRetrieveManagedPassword).
+    seed_ad:
+      gmsa_hist01: { allowed_hosts: [PI-HIST-01] }
+      gmsa_af01:   { allowed_hosts: [PI-AF-01] }
+      gmsa_buf01:  { allowed_hosts: [] }     # deliberate gap for exercise 5
+  tasks:
+    - name: Wipe previous simulation and output
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["{{ sim_root }}", "{{ out_root }}"]
+
+    - name: Create server, AD and PI Data Archive folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+      loop: "{{ ['ad', 'pi_da'] | map('regex_replace', '^', sim_root ~ '/') | list
+                + seed_services | map(attribute='host') | unique
+                  | map('regex_replace', '^(.*)$', sim_root ~ '/servers/\\1/services') | list }}"
+
+    - name: Create each service with its current logon account
+      ansible.builtin.copy:
+        content: "{{ item.acct }}"
+        dest: "{{ sim_root }}/servers/{{ item.host }}/services/{{ item.svc }}.logon"
+      loop: "{{ seed_services }}"
+      loop_control: { label: "{{ item.host }}/{{ item.svc }} -> {{ item.acct }}" }
+
+    - name: Create the Active Directory gMSA records
+      ansible.builtin.copy:
+        content: "{{ seed_ad | to_nice_yaml }}"
+        dest: "{{ sim_root }}/ad/gmsa.yml"
+
+    - name: Create the PI Data Archive mapping table (PI SMT > Mappings & Trusts)
+      ansible.builtin.copy:
+        content: "# PI mappings: Windows principal -> PI identity\n"
+        dest: "{{ sim_root }}/pi_da/mappings.txt"

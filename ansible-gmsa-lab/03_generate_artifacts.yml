@@ -1,0 +1,19 @@
+# Jinja2 still has a job: per-server scripts and change records for review.
+- name: Generate PI mapping scripts and change records
+  hosts: pi_servers
+  gather_facts: false
+  tasks:
+    - name: Make a folder per server
+      ansible.builtin.file:
+        path: "{{ out_root }}/{{ inventory_hostname }}"
+        state: directory
+
+    - name: PowerShell for PI mappings (PowerShell Tools for the PI System)
+      ansible.builtin.template:
+        src: templates/pi_mapping.ps1.j2
+        dest: "{{ out_root }}/{{ inventory_hostname }}/pi_mapping.ps1"
+
+    - name: Change record text
+      ansible.builtin.template:
+        src: templates/change_record.md.j2
+        dest: "{{ out_root }}/{{ inventory_hostname }}/change_record.md"

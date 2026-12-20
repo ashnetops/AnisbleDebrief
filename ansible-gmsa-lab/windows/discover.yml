@@ -1,0 +1,18 @@
+# OPTIONAL, real Windows, READ-ONLY. Same idea as ../02_discover.yml.
+# Not tested against a live domain as part of this lab. Try it on a test server first.
+- name: Discover services and logon accounts on real servers
+  hosts: pi_servers
+  gather_facts: false
+  tasks:
+    - name: Read every service (like Get-CimInstance Win32_Service)
+      ansible.windows.win_service_info:
+      register: svc
+
+    - name: Show services that run as a domain account (gMSA candidates)
+      ansible.builtin.debug:
+        msg: "{{ item.name }} runs as {{ item.username }}"
+      loop: "{{ svc.services | selectattr('username', 'defined')
+                             | selectattr('username', 'string')
+                             | selectattr('username', 'match', '^' ~ (domain_prefix | regex_escape))
+                             | list }}"
+      loop_control: { label: "{{ item.name }}" }

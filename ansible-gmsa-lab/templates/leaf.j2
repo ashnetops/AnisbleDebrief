@@ -1,0 +1,7 @@
+hostname {{ hostname }}
+{% for v in vlans %}
+vlan {{ v.id }}
+   name {{ v.name }}
+{% endfor %}
+interface Management1
+   ip address {{ mgmt_ip }}
